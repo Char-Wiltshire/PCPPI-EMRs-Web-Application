@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Main Dashboard</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="stylesheet" href="style.css">
+    </head>
+
+    <body class="bg-gray-100 min-h-screen">
+        <header class="bg-white border-b px-8 py-4 flex justify-between items-center">
+            <div class="header-brand">
+                <h1 class="text-xl font-bold text-gray-800">
+                    PCPPI Clinic Storage
+                </h1>
+
+                <p class = "text-sm text-gray-500">
+                    Welcome to the PCPPI clinic's storage dashboard
+                </p>
+            </div>
+
+            <button class="btn-logout"
+            onclick="window.location.href='../api/logout.php'">    
+                Log Out
+            </button>
+        </header>
+
+        <div class="p-8">
+            <div class="grid grid-cols-3 gap-6">
+                <div class="col-span-2">
+                    <div class="flex justify-between items-center mb-4">
+                        <input id="search-input"
+                            type="text"
+                            placeholder="Search patient records..."
+                            class="w-2/3 border border-gray-300 rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        
+                        <button class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
+                        onclick = "window.location.href='add_patient.html'">
+                        + Add New Record
+                        </button>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow overflow-hidden">
+                        <table class ="w-full text-left">
+
+                            <thead class="bg-gray-50 text-gray-600 text-sm">
+                                <tr>
+                                    <th class="p-3">Employee ID</th>
+                                    <th class="p-3">Name</th>
+                                    <th class="p-3">Department</th>
+                                    <th class="p-3">Last Updated</th>
+                                    <th class="p-3">Files</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="patient-table-body" class="text-gray-700">
+                                <tr>
+                                    <td colspan ="5" class="p-6 text-center text-gray-400">Loading Patients...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <div class="space-y-4">
+
+                    <div class="bg-white p-5 rounded-lg shadow">
+                        <p class ="text-gray-500 text-sm">
+                            Total Patients
+                        </p>
+                        <h2 id="stat-patients" class="text-2xl font-bold">
+                            -
+                        </h2>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-lg shadow">
+                        <p class ="text-gray-500 text-sm">
+                            Total Files
+                        </p>
+
+                        <h2 id="stat-files" class="text-2xl font-bold">
+                            -
+                        </h2>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow p-5 flex flex-col" style="min-height: 280px;">
+                        <div class="flex justify-between items-center mb-3">
+                            <p class="text-gray-500 text-sm font-semibold uppercase tracking-wide">
+                                Personal Notes
+                            </p>
+
+                            <span id="note-status" class="text-xs text-gray-400"></span>
+                        </div>
+
+                        <textarea id="personal-note" placeholder="Write your personal notes here..."
+                            class="flex-1 w-full resize-none border border-gray-200 rounded-lg p-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                            style="min-height: 180px;"></textarea>
+
+                        <button id="save-note-btn"
+                            class="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold py-2 rounded-lg transition">
+                            Save Note
+                        </button>
+                    </div>
+
+                </div>
+            </div>    
+        </div>
+
+        <script>
+            let csrfToken = '';
+            let searchTimer = null;
+            
+            async function initCsrf() {
+                try{
+                    const res = await fetch('../api/csrf_token.php');
+                    const data = await res.json();
+                    csrfToken = data.csrf_token || '';
+                } catch (e) {}
+            }
+
+            async function loadPatients(search='') {
+                const tbody = document.getElementById('patient-table-body');
+                tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-gray-400">Loading…</td></tr>';
+
+                try {
+                    const url  = `../api/get_patients.php${search ? '?search=' + encodeURIComponent(search) : ''}`;
+                    const res  = await fetch(url);
+                    const data = await res.json();
+
+                    if (!data.success) throw new Error(data.message);
+
+                    document.getElementById('stat-patients').textContent = data.total_patients;
+                    document.getElementById('stat-files').textContent    = data.total_files;
+
+                    if (data.patients.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-gray-400">No patients found.</td></tr>';
+                        return;
+                    }
+                
+
+                    tbody.innerHTML=data.patients.map(p => `
+                        <tr class="border-t hover:bg-blue-50 cursor-pointer transition"
+                            onclick="window.location.href='patient_profile.html?id=${p.id}'">
+                            <td class="p-3 font-semibold text-blue-700">${escHtml(p.patient_id)}</td>
+                            <td class="p-3">${escHtml(p.full_name)}</td>
+                            <td class="p-3">${escHtml(p.department || '-')}</td>
+                            <td class="p-3 text-gray-500 text-sm">${escHtml(p.updated_at)}</td>
+                            <td class="p-3">
+                                <span class="bg-blue-100 text-blue-700 text-xs font-semibold px-2 py-1 rounded-full">
+                                    ${p.file_count} file${p.file_count != 1 ? 's' : ''}
+                                </span>
+                            </td>
+                        </tr>
+                    `).join('');
+                } catch (err) {
+                tbody.innerHTML=`<tr><td colspan="5" class="p-6 text-center text-red-500">Error: ${err.message}</td></tr>`;
+                }
+            }
+
+            async function loadNote() {
+                try {
+                    const res = await fetch('../api/get_note.php');
+                    const data = await res.json();
+                    if (data.success) {
+                        document.getElementById('personal-note').value = data.note || '';
+                        if (data.updated_at) {
+                            document.getElementById('note-status').textContent='Last Saved: ' + data.updated_at;
+                        }
+                    }
+                } catch (e){}
+            }
+
+            document.getElementById('save-note-btn').addEventListener('click', async() => {
+                const btn = document.getElementById('save-note-btn');
+                const note = document.getElementById('personal-note').value;
+                const status = document.getElementById('note-status');
+
+                btn.disabled = true;
+                btn.textContent = 'Saving...';
+
+                const form= new FormData();
+                form.append('note', note);
+                form.append('csrf_token', csrfToken);
+
+                try {
+                    const res = await fetch('../api/save_note.php', {method: 'POST', body: form});
+                    const data = await res.json();
+
+                    if (data.success) {
+                        status.textContent='Saved at: ' + data.saved_at;
+                        status.classList.add('text-green-500');
+
+                        setTimeout(()=> status.classList.remove('text-green-500'), 2000);
+                    } else {
+                        status.textContent = "Failed to save.";
+                    }
+                } catch (e) {
+                    status.textContent='Error saving note.';
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = 'Save Note';
+                    await initCsrf();
+                }
+            });
+
+            document.getElementById('search-input').addEventListener('input', function() {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(() => loadPatients(this.value.trim()), 350);
+            });
+
+            function escHtml(str) {
+                return String(str)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            }
+            
+            initCsrf();
+            loadPatients();
+            loadNote();
+            
+        </script>
+
+    </body>
+</html>
